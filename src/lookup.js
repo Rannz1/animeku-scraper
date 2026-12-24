@@ -1,5 +1,7 @@
 import * as sources from "./sources/index.js";
 
+const BAD_SLUG = /pembatas|batch|movie|ova|special|ost|trailer/i;
+
 export async function findEpisode(animeTitle, episodeNumber) {
   const candidates = Array.isArray(animeTitle) ? animeTitle : [animeTitle];
   const seen = new Set();
@@ -10,14 +12,21 @@ export async function findEpisode(animeTitle, episodeNumber) {
     try {
       const results = await sources.search(title);
       if (!results?.length) continue;
-      for (const hit of results.slice(0, 2)) {
-        const detail = await sources.anime(hit.slug);
+      // skip hasil yang jelas bukan seri episode
+      const hits = results.filter(r => !BAD_SLUG.test(r.slug || "")).slice(0, 5);
+      for (const hit of hits) {
+        let detail;
+        try { detail = await sources.anime(hit.slug); } catch { continue; }
         const eps = detail?.episodes || [];
         const ep = eps.find(e => {
           const m = (e.eps || "").match(/Episode\s+(\d+)/i);
           return m && Number(m[1]) === Number(episodeNumber);
-        }) || eps.find(e => new RegExp(`\\b${episodeNumber}\\b`).test(e.eps || ""));
-        if (ep) return await sources.episode(ep.slug);
+        }) || eps.find(e => new RegExp(`Episode\\s*0*${episodeNumber}\\b`, "i").test(e.eps || ""));
+        if (!ep) continue;
+        try {
+          const data = await sources.episode(ep.slug);
+          if (data?.streams?.length) return data;
+        } catch {}
       }
     } catch {}
   }
