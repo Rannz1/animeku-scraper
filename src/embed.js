@@ -19,12 +19,16 @@ async function fetchHtml(url, referer = "https://otakudesu.show/") {
 }
 
 function extractDirect(html) {
+  const cleaned = html
+    .replace(/\\u003d/g, "=")
+    .replace(/\\u0026/g, "&")
+    .replace(/\\\//g, "/");
   const urls = new Set();
-  for (const m of html.matchAll(/<source[^>]+src=["']([^"']+)["']/gi)) urls.add(decodeEntities(m[1]));
-  for (const m of html.matchAll(/https?:\/\/[^"'\s<>]+?\.(?:mp4|m3u8)[^"'\s<>]*/gi)) urls.add(decodeEntities(m[0]));
-  for (const m of html.matchAll(/"file"\s*:\s*"([^"]+)"/gi)) urls.add(decodeEntities(m[1]));
-  for (const m of html.matchAll(/https?:\/\/[^"'\s<>]*googlevideo\.com[^"'\s<>]*/gi)) urls.add(decodeEntities(m[0]));
-  return Array.from(urls).filter(u => /\.(mp4|m3u8)|googlevideo\.com|mime=video/i.test(u));
+  for (const m of cleaned.matchAll(/<source[^>]+src=["']([^"']+)["']/gi)) urls.add(decodeEntities(m[1]));
+  for (const m of cleaned.matchAll(/https?:\/\/[^"\'\s<>\[\],]+?\.(?:mp4|m3u8)[^"\'\s<>\[\],]*/gi)) urls.add(decodeEntities(m[0]));
+  for (const m of cleaned.matchAll(/"file"\s*:\s*"([^"]+)"/gi)) urls.add(decodeEntities(m[1]));
+  for (const m of cleaned.matchAll(/https?:\/\/rr\d+---sn-[^"\'\s<>\[\],]+googlevideo\.com\/videoplayback\?[^"\'\s<>\[\],]+/gi)) urls.add(decodeEntities(m[0]));
+  return Array.from(urls).filter(u => /^https?:\/\//.test(u) && /\.(mp4|m3u8)|googlevideo\.com\/videoplayback|mime=video/i.test(u));
 }
 
 /** Fetch embed page. Kalau ada iframe blogger.com/video.g di dalamnya, ikuti dan ekstrak lagi. */
