@@ -3,22 +3,6 @@ import cors from "cors";
 import { cache } from "./cache.js";
 import { limit } from "./rate-limit.js";
 import { normalizeAnime, normalizeEpisode } from "./normalize.js";
-
-async function inlineEmbedStreams(data) {
-  if (!data || !Array.isArray(data.streams)) return data;
-  const resolved = [];
-  for (const s of data.streams) {
-    if (/\.(mp4|m3u8)(\?|$)/i.test(s.url)) {
-      resolved.push(s);
-    } else if (/^https?:/i.test(s.url)) {
-      const direct = await resolveEmbed(s.url);
-      if (direct.length) {
-        for (const u of direct) resolved.push({ provider: (s.provider || "mirror") + "-direct", url: u });
-      }
-    }
-  }
-  return { ...data, streams: resolved };
-}
 import * as sources from "./sources/index.js";
 import { findEpisode } from "./lookup.js";
 import { resolveEmbed } from "./embed.js";
@@ -41,6 +25,22 @@ async function cached(key, fn) {
   const val = await limit(fn);
   cache.set(key, val);
   return val;
+}
+
+async function inlineEmbedStreams(data) {
+  if (!data || !Array.isArray(data.streams)) return data;
+  const resolved = [];
+  for (const s of data.streams) {
+    if (/\.(mp4|m3u8)(\?|$)/i.test(s.url) || /googlevideo\.com/i.test(s.url)) {
+      resolved.push(s);
+    } else if (/^https?:/i.test(s.url)) {
+      const direct = await resolveEmbed(s.url);
+      for (const u of direct) {
+        resolved.push({ provider: (s.provider || "mirror") + "-direct", url: u });
+      }
+    }
+  }
+  return { ...data, streams: resolved };
 }
 
 app.get("/health", (_, res) => res.json({ ok: true, sources: sources.SOURCE_NAMES }));
@@ -94,10 +94,6 @@ app.get("/api/resolve", auth, async (req, res) => {
   }
 });
 
-import https from "https";
-
-const streamingAgent = new https.Agent({ rejectUnauthorized: false });
-
 app.get("/api/proxy", async (req, res) => {
   const target = (req.query.url || "").toString();
   if (!target) return res.status(400).json({ error: "url required" });
@@ -106,22 +102,31 @@ app.get("/api/proxy", async (req, res) => {
     const headers = {
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
       "Referer": "https://otakudesu.show/",
-      "Origin": "https://otakudesu.show",
     };
     if (req.headers.range) headers["Range"] = req.headers.range;
+
     const upstream = await fetch(u.toString(), { headers, redirect: "follow" });
     res.status(upstream.status);
-    const ct = upstream.headers.get("content-type");
-    if (ct) res.setHeader("Content-Type", ct);
-    const cr = upstream.headers.get("content-range");
-    if (cr) res.setHeader("Content-Range", cr);
-    const cl = upstream.headers.get("content-length");
-    if (cl) res.setHeader("Content-Length", cl);
-    res.setHeader("Accept-Ranges", "bytes");
+    const pass = ["content-type", "content-length", "content-range", "accept-ranges", "last-modified", "etag"];
+    for (const h of pass) {
+      const v = upstream.headers.get(h);
+      if (v) res.setHeader(h, v);
+    }
+    if (!upstream.headers.get("accept-ranges")) res.setHeader("Accept-Ranges", "bytes");
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Cache-Control", "no-store");
-    const buf = Buffer.from(await upstream.arrayBuffer());
-    res.end(buf);
+
+    const reader = upstream.body?.getReader?.();
+    if (!reader) {
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      return res.end(buf);
+    }
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      res.write(Buffer.from(value));
+    }
+    res.end();
   } catch (e) {
     res.status(502).json({ error: "proxy_failed", detail: e.message });
   }
