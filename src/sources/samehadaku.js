@@ -38,7 +38,7 @@ export async function getHome() {
     const href = a.attr("href") || "";
     const slug = href.split("/").filter(Boolean).pop();
     if (!slug) return;
-    const title = $el.find(".tt h2, .tt").first().text().trim() || $el.find("h2").first().text().trim();
+    const title = ($el.find(".tt h2").first().text() || $el.find("h2").first().text() || $el.find(".tt").first().text()).replace(/\s+/g, " ").trim();
     const thumb = $el.find("img").first().attr("src") || null;
     const ep = $el.find(".epx").first().text().trim();
     ongoing.push({ slug, title, thumb, ep, source: "samehadaku" });
@@ -104,7 +104,7 @@ export async function search(q) {
     const href = a.attr("href") || "";
     const slug = href.split("/").filter(Boolean).pop();
     if (!slug) return;
-    const title = $el.find(".tt h2, .tt").first().text().trim() || $el.find("h2").first().text().trim();
+    const title = ($el.find(".tt h2").first().text() || $el.find("h2").first().text() || $el.find(".tt").first().text()).replace(/\s+/g, " ").trim();
     const thumb = $el.find("img").first().attr("src") || null;
     results.push({ title, slug, thumb, source: "samehadaku" });
   });
