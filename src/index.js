@@ -94,5 +94,38 @@ app.get("/api/resolve", auth, async (req, res) => {
   }
 });
 
+import https from "https";
+
+const streamingAgent = new https.Agent({ rejectUnauthorized: false });
+
+app.get("/api/proxy", async (req, res) => {
+  const target = (req.query.url || "").toString();
+  if (!target) return res.status(400).json({ error: "url required" });
+  try {
+    const u = new URL(target);
+    const headers = {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+      "Referer": "https://otakudesu.show/",
+      "Origin": "https://otakudesu.show",
+    };
+    if (req.headers.range) headers["Range"] = req.headers.range;
+    const upstream = await fetch(u.toString(), { headers, redirect: "follow" });
+    res.status(upstream.status);
+    const ct = upstream.headers.get("content-type");
+    if (ct) res.setHeader("Content-Type", ct);
+    const cr = upstream.headers.get("content-range");
+    if (cr) res.setHeader("Content-Range", cr);
+    const cl = upstream.headers.get("content-length");
+    if (cl) res.setHeader("Content-Length", cl);
+    res.setHeader("Accept-Ranges", "bytes");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cache-Control", "no-store");
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.end(buf);
+  } catch (e) {
+    res.status(502).json({ error: "proxy_failed", detail: e.message });
+  }
+});
+
 const PORT = process.env.PORT || 4000;
 app.listen(PORT, "0.0.0.0", () => console.log(`animeku-scraper on :${PORT}`));
