@@ -46,6 +46,20 @@ function titleScore(query, candidate) {
   return matched / aWords.length;
 }
 
+function isGoodMatch(query, candidate) {
+  const a = normalize(query);
+  const b = normalize(candidate);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (b.includes(a) || a.includes(b)) return true;
+  const aWords = a.split(" ").filter(w => w.length > 2);
+  const bWords = b.split(" ");
+  if (!aWords.length) return false;
+  const matched = aWords.filter(w => bWords.includes(w)).length;
+  // wajib cocok minimal 75% kata signifikan query, dan minimal 2 kata
+  return matched >= 2 && (matched / aWords.length) >= 0.75;
+}
+
 function deriveCandidates(raw) {
   const out = new Set();
   const t = (raw || "").trim();
@@ -79,7 +93,7 @@ export async function findEpisode(animeTitle, episodeNumber) {
       const scored = results
         .filter(r => !BAD_SLUG.test(r.slug || ""))
         .map(r => ({ r, score: titleScore(title, r.title) }))
-        .filter(x => x.score >= 0.5)
+        .filter(x => isGoodMatch(title, x.r.title))
         .sort((a, b) => b.score - a.score)
         .slice(0, 6)
         .map(x => x.r);
