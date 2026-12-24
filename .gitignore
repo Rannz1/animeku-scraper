@@ -1,0 +1,6 @@
+node_modules
+.env
+.env.local
+*.log
+home-dump.html
+patch-axios.mjs

@@ -1,0 +1,51 @@
+import express from "express";
+import cors from "cors";
+import { cache } from "./cache.js";
+import { limit } from "./rate-limit.js";
+import { normalizeAnime, normalizeEpisode } from "./normalize.js";
+import * as sources from "./sources/index.js";
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+const API_KEY = process.env.SCRAPER_API_KEY || "";
+
+function auth(req, res, next) {
+  if (!API_KEY) return next();
+  const key = req.headers["x-api-key"] || req.query.key;
+  if (key !== API_KEY) return res.status(401).json({ error: "unauthorized" });
+  next();
+}
+async function cached(key, fn) {
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const val = await limit(fn);
+  cache.set(key, val);
+  return val;
+}
+
+app.get("/health", (_, res) => res.json({ ok: true, sources: sources.SOURCE_NAMES }));
+
+app.get("/api/home", auth, async (_, res) => {
+  try { res.json(await cached("home", () => sources.home())); }
+  catch (e) { res.status(502).json({ error: "upstream", detail: e.message }); }
+});
+app.get("/api/anime/:slug", auth, async (req, res) => {
+  const { slug } = req.params; const { source } = req.query;
+  try { res.json(normalizeAnime(await cached(`anime:${source || "any"}:${slug}`, () => sources.anime(slug, source)))); }
+  catch (e) { res.status(502).json({ error: "upstream", detail: e.message }); }
+});
+app.get("/api/episode/:slug", auth, async (req, res) => {
+  const { slug } = req.params; const { source } = req.query;
+  try { res.json(normalizeEpisode(await cached(`ep:${source || "any"}:${slug}`, () => sources.episode(slug, source)))); }
+  catch (e) { res.status(502).json({ error: "upstream", detail: e.message }); }
+});
+app.get("/api/search", auth, async (req, res) => {
+  const q = (req.query.q || "").toString().trim();
+  if (!q) return res.status(400).json({ error: "q required" });
+  try { res.json(await cached(`search:${q}`, () => sources.search(q))); }
+  catch (e) { res.status(502).json({ error: "upstream", detail: e.message }); }
+});
+
+const PORT = process.env.PORT || 4000;
+app.listen(PORT, () => console.log(`animeku-scraper on :${PORT}`));
