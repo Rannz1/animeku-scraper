@@ -29,6 +29,23 @@ function seasonFromOtakuTitle(title) {
   return 1;
 }
 
+function normalize(s) {
+  return (s || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function titleScore(query, candidate) {
+  const a = normalize(query);
+  const b = normalize(candidate);
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  if (b.includes(a) || a.includes(b)) return 0.85;
+  const aWords = a.split(" ").filter(w => w.length > 2);
+  const bWords = b.split(" ");
+  if (!aWords.length) return 0;
+  const matched = aWords.filter(w => bWords.includes(w)).length;
+  return matched / aWords.length;
+}
+
 function deriveCandidates(raw) {
   const out = new Set();
   const t = (raw || "").trim();
@@ -59,8 +76,15 @@ export async function findEpisode(animeTitle, episodeNumber) {
     try {
       const results = await sources.search(title);
       if (!results?.length) continue;
-      const hits = results.filter(r => !BAD_SLUG.test(r.slug || "")).slice(0, 10);
-      const ranked = hits
+      const scored = results
+        .filter(r => !BAD_SLUG.test(r.slug || ""))
+        .map(r => ({ r, score: titleScore(title, r.title) }))
+        .filter(x => x.score >= 0.5)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 6)
+        .map(x => x.r);
+      if (!scored.length) continue;
+      const ranked = scored
         .map(h => ({ h, s: seasonFromOtakuTitle(h.title) }))
         .sort((a, b) => (a.s === wantedSeason ? 0 : 1) - (b.s === wantedSeason ? 0 : 1))
         .map(x => x.h);
