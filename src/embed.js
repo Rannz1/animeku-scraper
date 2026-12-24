@@ -8,34 +8,45 @@ function decodeEntities(s) {
   return s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 }
 
-/** Fetch halaman embed, ekstrak URL mp4/m3u8 dari tag <source> atau json player. */
+async function fetchHtml(url, referer = "https://otakudesu.show/") {
+  const r = await axios.get(url, {
+    httpsAgent: insecureAgent,
+    timeout: 15000,
+    headers: { "User-Agent": UA, Referer: referer },
+    responseType: "text",
+  });
+  return r.data || "";
+}
+
+function extractDirect(html) {
+  const urls = new Set();
+  for (const m of html.matchAll(/<source[^>]+src=["']([^"']+)["']/gi)) urls.add(decodeEntities(m[1]));
+  for (const m of html.matchAll(/https?:\/\/[^"'\s<>]+?\.(?:mp4|m3u8)[^"'\s<>]*/gi)) urls.add(decodeEntities(m[0]));
+  for (const m of html.matchAll(/"file"\s*:\s*"([^"]+)"/gi)) urls.add(decodeEntities(m[1]));
+  for (const m of html.matchAll(/https?:\/\/[^"'\s<>]*googlevideo\.com[^"'\s<>]*/gi)) urls.add(decodeEntities(m[0]));
+  return Array.from(urls).filter(u => /\.(mp4|m3u8)|googlevideo\.com|mime=video/i.test(u));
+}
+
+/** Fetch embed page. Kalau ada iframe blogger.com/video.g di dalamnya, ikuti dan ekstrak lagi. */
 export async function resolveEmbed(url) {
   try {
-    const r = await axios.get(url, {
-      httpsAgent: insecureAgent,
-      timeout: 15000,
-      headers: { "User-Agent": UA, Referer: "https://otakudesu.show/" },
-      responseType: "text",
-    });
-    const html = r.data || "";
-    const urls = new Set();
+    const html = await fetchHtml(url);
+    let urls = extractDirect(html);
+    if (urls.length) return urls;
 
-    for (const m of html.matchAll(/<source[^>]+src=["']([^"']+)["']/gi)) {
-      urls.add(decodeEntities(m[1]));
+    // cari iframe blogger/video.g atau player lain di halaman embed
+    const iframes = [];
+    for (const m of html.matchAll(/<iframe[^>]+src=["']([^"']+)["']/gi)) {
+      iframes.push(decodeEntities(m[1]));
     }
-    for (const m of html.matchAll(/https?:\/\/[^"'\s<>]+?\.(?:mp4|m3u8)[^"'\s<>]*/gi)) {
-      urls.add(decodeEntities(m[0]));
+    for (const ifr of iframes) {
+      try {
+        const inner = await fetchHtml(ifr, url);
+        const innerUrls = extractDirect(inner);
+        if (innerUrls.length) return innerUrls;
+      } catch {}
     }
-    for (const m of html.matchAll(/"file"\s*:\s*"([^"]+)"/gi)) {
-      urls.add(decodeEntities(m[1]));
-    }
-    if (html.includes("googlevideo.com")) {
-      for (const m of html.matchAll(/https?:\/\/[^"'\s<>]*googlevideo\.com[^"'\s<>]*/gi)) {
-        urls.add(decodeEntities(m[0]));
-      }
-    }
-
-    return Array.from(urls).filter(u => /\.(mp4|m3u8)|googlevideo\.com/i.test(u));
+    return [];
   } catch (e) {
     console.error("[embed] resolve failed", url, e.message);
     return [];

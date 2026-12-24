@@ -80,7 +80,7 @@ export async function getEpisode(slug) {
   const $ = cheerio.load(data);
   const title = $(".posttl, .entry-title").first().text().trim() || slug;
   const streams = [];
-  $(".mirrorstream ul li a, .embed a, .player-embed iframe").each((_, el) => {
+  $(".mirrorstream ul li a, .embed a, .player-embed iframe, iframe#pembed, iframe.embed-stream, iframe[src*=\"desustream\"], iframe[src*=\"blogger.com/video.g\"]").each((_, el) => {
     const $el = $(el);
     const href = $el.attr("href") || $el.attr("src");
     if (!href) return;
