@@ -49,12 +49,17 @@ app.get("/api/search", auth, async (req, res) => {
 });
 
 app.get("/api/resolve", auth, async (req, res) => {
-  const title = (req.query.title || "").toString().trim();
+  const raw = (req.query.titles || req.query.title || "").toString().trim();
+  const titles = raw.split("|").map(s => s.trim()).filter(Boolean);
   const ep = Number(req.query.episode || 0);
-  if (!title || !ep) return res.status(400).json({ error: "title+episode required" });
+  if (!titles.length || !ep) return res.status(400).json({ error: "titles+episode required" });
   try {
-    const data = await cached(`resolve:${title}:${ep}`, () => findEpisode(title, ep));
+    const key = `resolve:${titles.join("|").toLowerCase()}:${ep}`;
+    const data = await cached(key, () => findEpisode(titles, ep));
     if (!data) return res.status(404).json({ error: "not found" });
+    res.json(normalizeEpisode(data));
+  } catch (e) { res.status(502).json({ error: "upstream", detail: e.message }); }
+});
     res.json(normalizeEpisode(data));
   } catch (e) { res.status(502).json({ error: "upstream", detail: e.message }); }
 });
