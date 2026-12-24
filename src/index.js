@@ -4,6 +4,7 @@ import { cache } from "./cache.js";
 import { limit } from "./rate-limit.js";
 import { normalizeAnime, normalizeEpisode } from "./normalize.js";
 import * as sources from "./sources/index.js";
+import { findEpisode } from "./lookup.js";
 
 const app = express();
 app.use(cors());
@@ -45,6 +46,17 @@ app.get("/api/search", auth, async (req, res) => {
   if (!q) return res.status(400).json({ error: "q required" });
   try { res.json(await cached(`search:${q}`, () => sources.search(q))); }
   catch (e) { res.status(502).json({ error: "upstream", detail: e.message }); }
+});
+
+app.get("/api/resolve", auth, async (req, res) => {
+  const title = (req.query.title || "").toString().trim();
+  const ep = Number(req.query.episode || 0);
+  if (!title || !ep) return res.status(400).json({ error: "title+episode required" });
+  try {
+    const data = await cached(`resolve:${title}:${ep}`, () => findEpisode(title, ep));
+    if (!data) return res.status(404).json({ error: "not found" });
+    res.json(normalizeEpisode(data));
+  } catch (e) { res.status(502).json({ error: "upstream", detail: e.message }); }
 });
 
 const PORT = process.env.PORT || 4000;
