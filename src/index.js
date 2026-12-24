@@ -3,8 +3,25 @@ import cors from "cors";
 import { cache } from "./cache.js";
 import { limit } from "./rate-limit.js";
 import { normalizeAnime, normalizeEpisode } from "./normalize.js";
+
+async function inlineEmbedStreams(data) {
+  if (!data || !Array.isArray(data.streams)) return data;
+  const resolved = [];
+  for (const s of data.streams) {
+    if (/\.(mp4|m3u8)(\?|$)/i.test(s.url)) {
+      resolved.push(s);
+    } else if (/^https?:/i.test(s.url)) {
+      const direct = await resolveEmbed(s.url);
+      if (direct.length) {
+        for (const u of direct) resolved.push({ provider: (s.provider || "mirror") + "-direct", url: u });
+      }
+    }
+  }
+  return { ...data, streams: resolved };
+}
 import * as sources from "./sources/index.js";
 import { findEpisode } from "./lookup.js";
+import { resolveEmbed } from "./embed.js";
 
 const app = express();
 app.use(cors());
@@ -49,7 +66,7 @@ app.get("/api/episode/:slug", auth, async (req, res) => {
   const { source } = req.query;
   try {
     const data = await cached(`ep:${source || "any"}:${slug}`, () => sources.episode(slug, source));
-    res.json(normalizeEpisode(data));
+    res.json(await inlineEmbedStreams(normalizeEpisode(data)));
   } catch (e) {
     res.status(502).json({ error: "upstream", detail: e.message });
   }
@@ -71,7 +88,7 @@ app.get("/api/resolve", auth, async (req, res) => {
     const key = `resolve:${titles.join("|").toLowerCase()}:${ep}`;
     const data = await cached(key, () => findEpisode(titles, ep));
     if (!data) return res.status(404).json({ error: "not found" });
-    res.json(normalizeEpisode(data));
+    res.json(await inlineEmbedStreams(normalizeEpisode(data)));
   } catch (e) {
     res.status(502).json({ error: "upstream", detail: e.message });
   }
