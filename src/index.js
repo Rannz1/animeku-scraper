@@ -17,6 +17,7 @@ function auth(req, res, next) {
   if (key !== API_KEY) return res.status(401).json({ error: "unauthorized" });
   next();
 }
+
 async function cached(key, fn) {
   const hit = cache.get(key);
   if (hit) return hit;
@@ -31,16 +32,29 @@ app.get("/api/home", auth, async (_, res) => {
   try { res.json(await cached("home", () => sources.home())); }
   catch (e) { res.status(502).json({ error: "upstream", detail: e.message }); }
 });
+
 app.get("/api/anime/:slug", auth, async (req, res) => {
-  const { slug } = req.params; const { source } = req.query;
-  try { res.json(normalizeAnime(await cached(`anime:${source || "any"}:${slug}`, () => sources.anime(slug, source)))); }
-  catch (e) { res.status(502).json({ error: "upstream", detail: e.message }); }
+  const { slug } = req.params;
+  const { source } = req.query;
+  try {
+    const data = await cached(`anime:${source || "any"}:${slug}`, () => sources.anime(slug, source));
+    res.json(normalizeAnime(data));
+  } catch (e) {
+    res.status(502).json({ error: "upstream", detail: e.message });
+  }
 });
+
 app.get("/api/episode/:slug", auth, async (req, res) => {
-  const { slug } = req.params; const { source } = req.query;
-  try { res.json(normalizeEpisode(await cached(`ep:${source || "any"}:${slug}`, () => sources.episode(slug, source)))); }
-  catch (e) { res.status(502).json({ error: "upstream", detail: e.message }); }
+  const { slug } = req.params;
+  const { source } = req.query;
+  try {
+    const data = await cached(`ep:${source || "any"}:${slug}`, () => sources.episode(slug, source));
+    res.json(normalizeEpisode(data));
+  } catch (e) {
+    res.status(502).json({ error: "upstream", detail: e.message });
+  }
 });
+
 app.get("/api/search", auth, async (req, res) => {
   const q = (req.query.q || "").toString().trim();
   if (!q) return res.status(400).json({ error: "q required" });
@@ -58,10 +72,9 @@ app.get("/api/resolve", auth, async (req, res) => {
     const data = await cached(key, () => findEpisode(titles, ep));
     if (!data) return res.status(404).json({ error: "not found" });
     res.json(normalizeEpisode(data));
-  } catch (e) { res.status(502).json({ error: "upstream", detail: e.message }); }
-});
-    res.json(normalizeEpisode(data));
-  } catch (e) { res.status(502).json({ error: "upstream", detail: e.message }); }
+  } catch (e) {
+    res.status(502).json({ error: "upstream", detail: e.message });
+  }
 });
 
 const PORT = process.env.PORT || 4000;
